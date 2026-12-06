@@ -20,6 +20,8 @@ export interface Task {
   createdAt: string;
   /** ISO timestamp (UTC) or null */
   doneAt: string | null;
+  /** Position in the student's own order (lower first). */
+  sortOrder: number;
 }
 
 export const MAX_TITLE_LENGTH = 200;
@@ -36,24 +38,6 @@ export function normalizeTitle(raw: string): string | null {
 }
 
 export type TaskGroupKey = 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'noDate' | 'done';
-
-export const TASK_GROUP_ORDER: ReadonlyArray<TaskGroupKey> = [
-  'overdue',
-  'today',
-  'tomorrow',
-  'upcoming',
-  'noDate',
-  'done',
-];
-
-export const TASK_GROUP_LABELS: Record<TaskGroupKey, string> = {
-  overdue: 'Overdue',
-  today: 'Today',
-  tomorrow: 'Tomorrow',
-  upcoming: 'Upcoming',
-  noDate: 'No date',
-  done: 'Done',
-};
 
 function byDueThenCreated(a: Task, b: Task): number {
   const ad = a.dueDate ?? '9999-99-99';

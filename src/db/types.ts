@@ -38,6 +38,8 @@ export interface Profile {
   semesterStart: string | null;
   semesterEnd: string | null;
   onboarded: boolean;
+  /** ISO weekdays that have classes (1 = Monday). */
+  classDays: number[];
 }
 
 export interface Holiday {

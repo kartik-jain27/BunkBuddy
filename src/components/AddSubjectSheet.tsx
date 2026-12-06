@@ -1,16 +1,13 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { useSnackbar } from './Snackbar';
 
-const SUBJECT_COLORS = ['#1C4A3B', '#255E4B', '#7248C4', '#98511D', '#B3261E', '#6B6862'];
-
 export interface SubjectDraft {
   name: string;
-  color: string;
   initialPresent: number;
   initialTotal: number;
 }
@@ -30,11 +27,13 @@ export function AddSubjectSheet({ visible, onClose, onCreate }: AddSubjectSheetP
   const [name, setName] = useState('');
   const [attended, setAttended] = useState('');
   const [total, setTotal] = useState('');
-  const [selectedColor, setSelectedColor] = useState(SUBJECT_COLORS[0]);
   const [saving, setSaving] = useState(false);
+  const [lastAdded, setLastAdded] = useState<string | null>(null);
+  const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const close = () => {
     setMode('choose');
+    setLastAdded(null);
     onClose();
   };
 
@@ -53,12 +52,12 @@ export function AddSubjectSheet({ visible, onClose, onCreate }: AddSubjectSheetP
 
     setSaving(true);
     try {
-      await onCreate({ name: cleanName, color: selectedColor, initialPresent: openingPresent, initialTotal: openingTotal });
+      await onCreate({ name: cleanName, initialPresent: openingPresent, initialTotal: openingTotal });
       setName('');
       setAttended('');
       setTotal('');
-      setSelectedColor(SUBJECT_COLORS[0]);
-      close();
+      setLastAdded(cleanName);
+      nameRef.current?.focus();
     } catch {
       show({ message: "Couldn't save the subject. Try again." });
     } finally {
@@ -87,18 +86,14 @@ export function AddSubjectSheet({ visible, onClose, onCreate }: AddSubjectSheetP
       <BottomSheet visible={visible && mode === 'manual'} onClose={close} title="Add a subject">
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, fontWeight: '600' }}>Subject name</Text>
-          <TextInput autoFocus value={name} onChangeText={setName} placeholder="e.g. DBMS" placeholderTextColor={colors.textMuted} style={{ color: colors.text, backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.md, fontSize: fontSize.md, marginTop: spacing.xs }} />
+          <TextInput ref={nameRef} autoFocus value={name} onChangeText={(text) => { setName(text); setLastAdded(null); }} placeholder="e.g. DBMS" placeholderTextColor={colors.textMuted} style={{ color: colors.text, backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, minHeight: 48, paddingHorizontal: spacing.md, fontSize: fontSize.md, marginTop: spacing.xs }} />
           <View style={{ flexDirection: 'row', columnGap: spacing.md, marginTop: spacing.md }}>
             <NumberField label="Attended" value={attended} onChangeText={setAttended} />
             <NumberField label="Total" value={total} onChangeText={setTotal} />
           </View>
-          <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, fontWeight: '600', marginTop: spacing.lg }}>Colour</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.md, marginTop: spacing.sm }}>
-            {SUBJECT_COLORS.map((color) => (
-              <Pressable key={color} accessibilityRole="button" accessibilityLabel={`Choose colour ${color}`} onPress={() => setSelectedColor(color)} style={{ width: 40, height: 40, backgroundColor: color, borderColor: selectedColor === color ? colors.text : 'transparent', borderRadius: radii.full, borderWidth: 3 }} />
-            ))}
-          </View>
-          <Button label="Add subject" onPress={submit} loading={saving} style={{ marginTop: spacing.xl }} />
+          {lastAdded ? <Text style={{ color: colors.primary, fontSize: fontSize.sm, fontWeight: '700', marginTop: spacing.md }}>{`✓ ${lastAdded} added. Add another, or tap Done.`}</Text> : null}
+          <Button label="Add subject" onPress={submit} loading={saving} style={{ marginTop: spacing.lg }} />
+          <Button label="Done" variant="ghost" onPress={close} />
         </KeyboardAvoidingView>
       </BottomSheet>
     </>

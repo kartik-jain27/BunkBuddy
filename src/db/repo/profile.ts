@@ -4,15 +4,16 @@
 
 import { getDatabase } from '../client';
 import { mapProfileRow, type ProfileRow } from '../mappers';
+import { formatClassDays } from '../../lib/layout';
 import type { Profile } from '../types';
 import { nowIso, updateRow, type SqlValue } from './update';
 
 export type ProfilePatch = Partial<
-  Pick<Profile, 'displayName' | 'targetPct' | 'semesterStart' | 'semesterEnd' | 'onboarded'>
+  Pick<Profile, 'displayName' | 'targetPct' | 'semesterStart' | 'semesterEnd' | 'onboarded' | 'classDays'>
 >;
 
 const PROFILE_COLUMNS = `
-  id, display_name, target_pct, semester_start, semester_end, onboarded
+  id, display_name, target_pct, semester_start, semester_end, onboarded, class_days
 `;
 
 /**
@@ -44,6 +45,7 @@ export async function updateProfile(patch: ProfilePatch): Promise<void> {
     semester_start: patch.semesterStart,
     semester_end: patch.semesterEnd,
     onboarded: patch.onboarded === undefined ? undefined : patch.onboarded ? 1 : 0,
+    class_days: patch.classDays === undefined ? undefined : formatClassDays(patch.classDays),
   };
   await updateRow('profile', 'me', fields);
 }

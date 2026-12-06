@@ -11,7 +11,7 @@ import { getDatabase } from '../client';
 import { mapRecordRow, type AttendanceRecordRow } from '../mappers';
 import type { AttendanceRecord } from '../types';
 import type { AttendanceStatus } from '../../lib/attendance';
-import { nowIso, softDeleteRow } from './update';
+import { nowIso, softDeleteRow, updateRow, type SqlValue } from './update';
 
 export interface SetRecordInput {
   subjectId: string;
@@ -70,16 +70,56 @@ export async function clearRecord(id: string): Promise<void> {
   await softDeleteRow('attendance_records', id);
 }
 
+/** Adds an extra class (no timetable slot). Returns the new record's id so the caller can undo it. */
 export async function addExtraRecord(
   subjectId: string,
   date: string,
   status: AttendanceStatus,
-): Promise<void> {
+): Promise<string> {
   const now = nowIso();
+  const id = randomUUID();
   await getDatabase().runAsync(
     `INSERT INTO attendance_records
        (id, subject_id, slot_id, date, status, created_at, updated_at, dirty)
      VALUES (?, ?, NULL, ?, ?, ?, ?, 1)`,
-    [randomUUID(), subjectId, date, status, now, now],
+    [id, subjectId, date, status, now, now],
+  );
+  return id;
+}
+
+export interface RecordPatch {
+  status?: AttendanceStatus;
+  /** Moving a record to another day detaches it from its timetable slot (it becomes an extra class). */
+  date?: string;
+}
+
+export async function updateRecord(id: string, patch: RecordPatch): Promise<void> {
+  const fields: Record<string, SqlValue | undefined> = {
+    status: patch.status,
+    date: patch.date,
+    slot_id: patch.date === undefined ? undefined : null,
+  };
+  await updateRow('attendance_records', id, fields);
+}
+
+/** Soft-deletes the live mark for a timetable slot on a date (no-op when there is none). */
+export async function clearSlotRecord(slotId: string, date: string): Promise<void> {
+  const now = nowIso();
+  await getDatabase().runAsync(
+    `UPDATE attendance_records
+        SET deleted_at = ?, updated_at = ?, dirty = 1
+      WHERE slot_id = ? AND date = ? AND deleted_at IS NULL`,
+    [now, now, slotId, date],
+  );
+}
+
+/** Undo of a delete. Fails (unique index) only if the slot was re-marked meanwhile — callers catch that. */
+export async function restoreRecord(id: string): Promise<void> {
+  const now = nowIso();
+  await getDatabase().runAsync(
+    `UPDATE attendance_records
+        SET deleted_at = NULL, updated_at = ?, dirty = 1
+      WHERE id = ?`,
+    [now, id],
   );
 }

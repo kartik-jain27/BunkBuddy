@@ -60,7 +60,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     return (
       <View style={styles.container}>
         <ActivityIndicator size="large" />
-        <Text style={styles.message}>Loading BunkWise…</Text>
+        <Text style={styles.message}>Loading BunkBuddy…</Text>
       </View>
     );
   }

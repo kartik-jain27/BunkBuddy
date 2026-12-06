@@ -12,6 +12,8 @@ export type SqlValue = string | number | null;
 export type SyncedTable =
   | 'subjects'
   | 'timetable_slots'
+  | 'timetable_blocks'
+  | 'timetable_free'
   | 'attendance_records'
   | 'tasks'
   | 'profile'

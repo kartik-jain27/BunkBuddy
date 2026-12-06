@@ -6,6 +6,7 @@
  */
 
 import type { AttendanceStatus } from '../lib/attendance';
+import { parseClassDays } from '../lib/layout';
 import type { Task } from '../lib/tasks';
 import type { Slot } from '../lib/timetable';
 import type {
@@ -41,6 +42,7 @@ export interface SlotRow {
   start_time: string;
   end_time: string;
   room: string | null;
+  block_id: string | null;
 }
 
 export interface AttendanceRecordRow {
@@ -59,6 +61,7 @@ export interface TaskRow {
   done: number;
   created_at: string;
   done_at: string | null;
+  sort_order: number;
 }
 
 export interface ProfileRow {
@@ -68,6 +71,7 @@ export interface ProfileRow {
   semester_start: string | null;
   semester_end: string | null;
   onboarded: number;
+  class_days: string;
 }
 
 export interface HolidayRow {
@@ -107,6 +111,7 @@ export function mapSlotRow(row: SlotRow): Slot {
     start: row.start_time,
     end: row.end_time,
     room: row.room,
+    blockId: row.block_id,
   };
 }
 
@@ -129,6 +134,7 @@ export function mapTaskRow(row: TaskRow): Task {
     done: row.done === 1,
     createdAt: row.created_at,
     doneAt: row.done_at,
+    sortOrder: row.sort_order,
   };
 }
 
@@ -140,6 +146,7 @@ export function mapProfileRow(row: ProfileRow): Profile {
     semesterStart: row.semester_start,
     semesterEnd: row.semester_end,
     onboarded: row.onboarded === 1,
+    classDays: parseClassDays(row.class_days),
   };
 }
 

@@ -19,14 +19,14 @@ export interface CreateTaskInput {
 export type TaskPatch = Partial<Pick<Task, 'title' | 'dueDate' | 'subjectId'>>;
 
 const TASK_COLUMNS = `
-  id, title, due_date, subject_id, done, created_at, done_at
+  id, title, due_date, subject_id, done, created_at, done_at, sort_order
 `;
 
 export async function listTasks(): Promise<Task[]> {
   const rows = await getDatabase().getAllAsync<TaskRow>(
     `SELECT ${TASK_COLUMNS} FROM tasks
       WHERE deleted_at IS NULL
-      ORDER BY (due_date IS NULL), due_date, created_at`,
+      ORDER BY sort_order, created_at`,
   );
   return rows.map(mapTaskRow);
 }
@@ -34,12 +34,17 @@ export async function listTasks(): Promise<Task[]> {
 export async function createTask(input: CreateTaskInput): Promise<Task> {
   const id = randomUUID();
   const now = nowIso();
+  const db = getDatabase();
+  const last = await db.getFirstAsync<{ top: number | null }>(
+    'SELECT MAX(sort_order) AS top FROM tasks WHERE deleted_at IS NULL',
+  );
+  const sortOrder = (last?.top ?? -1) + 1;
 
-  await getDatabase().runAsync(
+  await db.runAsync(
     `INSERT INTO tasks
-       (id, title, due_date, subject_id, done, done_at, created_at, updated_at, dirty)
-     VALUES (?, ?, ?, ?, 0, NULL, ?, ?, 1)`,
-    [id, input.title, input.dueDate, input.subjectId, now, now],
+       (id, title, due_date, subject_id, done, done_at, sort_order, created_at, updated_at, dirty)
+     VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?, 1)`,
+    [id, input.title, input.dueDate, input.subjectId, sortOrder, now, now],
   );
 
   return {
@@ -50,6 +55,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
     done: false,
     createdAt: now,
     doneAt: null,
+    sortOrder,
   };
 }
 
@@ -78,6 +84,15 @@ export async function deleteTask(id: string): Promise<void> {
   await softDeleteRow('tasks', id);
 }
 
+/** Undo of deleteTask. */
+export async function restoreTask(id: string): Promise<void> {
+  const now = nowIso();
+  await getDatabase().runAsync(
+    `UPDATE tasks SET deleted_at = NULL, updated_at = ?, dirty = 1 WHERE id = ?`,
+    [now, id],
+  );
+}
+
 export async function clearDoneTasks(): Promise<void> {
   const now = nowIso();
   await getDatabase().runAsync(
@@ -85,4 +100,19 @@ export async function clearDoneTasks(): Promise<void> {
       WHERE done = 1 AND deleted_at IS NULL`,
     [now, now],
   );
+}
+
+/** Saves the student's order: ids[0] first. Only rows whose position changed are touched. */
+export async function reorderTasks(ids: ReadonlyArray<string>): Promise<void> {
+  const db = getDatabase();
+  const now = nowIso();
+  await db.withTransactionAsync(async () => {
+    for (let index = 0; index < ids.length; index += 1) {
+      await db.runAsync(
+        `UPDATE tasks SET sort_order = ?, updated_at = ?, dirty = 1
+          WHERE id = ? AND deleted_at IS NULL AND sort_order <> ?`,
+        [index, now, ids[index], index],
+      );
+    }
+  });
 }

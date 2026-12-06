@@ -1,4 +1,4 @@
-import { darkColors, lightColors, resolveColorScheme } from './tokens';
+import { darkColors, lightColors, parseThemeMode, resolveColorScheme } from './tokens';
 
 describe('resolveColorScheme', () => {
   it('follows the system when the mode is system', () => {
@@ -20,5 +20,15 @@ describe('resolveColorScheme', () => {
 describe('palettes', () => {
   it('define the same tokens in both schemes', () => {
     expect(Object.keys(lightColors).sort()).toEqual(Object.keys(darkColors).sort());
+  });
+});
+
+describe('parseThemeMode', () => {
+  it('accepts the three modes and ignores anything else', () => {
+    expect(parseThemeMode('dark')).toBe('dark');
+    expect(parseThemeMode('light')).toBe('light');
+    expect(parseThemeMode('system')).toBe('system');
+    expect(parseThemeMode('purple')).toBeUndefined();
+    expect(parseThemeMode(null)).toBeUndefined();
   });
 });

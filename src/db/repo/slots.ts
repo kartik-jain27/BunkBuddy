@@ -14,16 +14,16 @@ import { nowIso, softDeleteRow, updateRow, type SqlValue } from './update';
 export type SlotPatch = Partial<SlotDraft>;
 
 const SLOT_COLUMNS = `
-  id, subject_id, weekday, start_time, end_time, room
+  id, subject_id, weekday, start_time, end_time, room, block_id
 `;
 
 async function insertSlot(db: SQLiteDatabase, draft: SlotDraft, now: string): Promise<Slot> {
   const id = randomUUID();
   await db.runAsync(
     `INSERT INTO timetable_slots
-       (id, subject_id, weekday, start_time, end_time, room, created_at, updated_at, dirty)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    [id, draft.subjectId, draft.weekday, draft.start, draft.end, draft.room ?? null, now, now],
+       (id, subject_id, weekday, start_time, end_time, room, block_id, created_at, updated_at, dirty)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    [id, draft.subjectId, draft.weekday, draft.start, draft.end, draft.room ?? null, draft.blockId ?? null, now, now],
   );
   return {
     id,
@@ -32,6 +32,7 @@ async function insertSlot(db: SQLiteDatabase, draft: SlotDraft, now: string): Pr
     start: draft.start,
     end: draft.end,
     room: draft.room ?? null,
+    blockId: draft.blockId ?? null,
   };
 }
 
@@ -76,6 +77,15 @@ export async function updateSlot(id: string, patch: SlotPatch): Promise<void> {
  */
 export async function deleteSlot(id: string): Promise<void> {
   await softDeleteRow('timetable_slots', id);
+}
+
+/** Undo of deleteSlot. */
+export async function restoreSlot(id: string): Promise<void> {
+  const now = nowIso();
+  await getDatabase().runAsync(
+    `UPDATE timetable_slots SET deleted_at = NULL, updated_at = ?, dirty = 1 WHERE id = ?`,
+    [now, id],
+  );
 }
 
 /**

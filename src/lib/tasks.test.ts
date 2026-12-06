@@ -7,6 +7,7 @@ const task = (over: Partial<Task> & { id: string }): Task => ({
   done: false,
   createdAt: '2026-11-01T10:00:00.000Z',
   doneAt: null,
+  sortOrder: 0,
   ...over,
 });
 

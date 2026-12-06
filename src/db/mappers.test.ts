@@ -73,6 +73,7 @@ describe('mapSlotRow', () => {
       start_time: '09:00',
       end_time: '10:00',
       room: 'LH-2',
+      block_id: 'blk-1',
     };
     expect(mapSlotRow(row)).toEqual({
       id: 'slot-1',
@@ -81,6 +82,7 @@ describe('mapSlotRow', () => {
       start: '09:00',
       end: '10:00',
       room: 'LH-2',
+      blockId: 'blk-1',
     });
   });
 
@@ -92,6 +94,7 @@ describe('mapSlotRow', () => {
       start_time: '11:00',
       end_time: '12:00',
       room: null,
+      block_id: null,
     };
     expect(mapSlotRow(row).room).toBeNull();
   });
@@ -139,11 +142,13 @@ describe('mapTaskRow', () => {
       done: 1,
       created_at: '2026-11-01T10:00:00.000Z',
       done_at: '2026-11-01T12:00:00.000Z',
+      sort_order: 4,
     };
     const mapped = mapTaskRow(row);
     expect(mapped.done).toBe(true);
     expect(mapped.doneAt).toBe('2026-11-01T12:00:00.000Z');
     expect(mapped.dueDate).toBe('2026-11-06');
+    expect(mapped.sortOrder).toBe(4);
   });
 
   it('keeps optional fields null and done false', () => {
@@ -155,6 +160,7 @@ describe('mapTaskRow', () => {
       done: 0,
       created_at: '2026-11-01T10:00:00.000Z',
       done_at: null,
+      sort_order: 0,
     };
     const mapped = mapTaskRow(row);
     expect(mapped.done).toBe(false);
@@ -173,6 +179,7 @@ describe('mapProfileRow', () => {
       semester_start: '2026-08-01',
       semester_end: '2026-12-15',
       onboarded: 1,
+      class_days: '1,2,3,4,6',
     };
     expect(mapProfileRow(row)).toEqual({
       id: 'me',
@@ -181,6 +188,7 @@ describe('mapProfileRow', () => {
       semesterStart: '2026-08-01',
       semesterEnd: '2026-12-15',
       onboarded: true,
+      classDays: [1, 2, 3, 4, 6],
     });
   });
 
@@ -192,11 +200,13 @@ describe('mapProfileRow', () => {
       semester_start: null,
       semester_end: null,
       onboarded: 0,
+      class_days: '',
     };
     const mapped = mapProfileRow(row);
     expect(mapped.displayName).toBeNull();
     expect(mapped.semesterEnd).toBeNull();
     expect(mapped.onboarded).toBe(false);
+    expect(mapped.classDays).toEqual([1, 2, 3, 4, 5]);
   });
 });
 

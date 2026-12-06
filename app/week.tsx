@@ -4,167 +4,170 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppBottomNav } from '../src/components/AppBottomNav';
 import { AppHeader } from '../src/components/AppHeader';
+import { BlockCard } from '../src/components/BlockCard';
+import { BlockTimeSheet } from '../src/components/BlockTimeSheet';
+import { Button } from '../src/components/Button';
+import { CellSheet, type CellTarget } from '../src/components/CellSheet';
+import { ConfirmSheet } from '../src/components/ConfirmSheet';
+import { LayoutWizard } from '../src/components/LayoutWizard';
+import { useSnackbar } from '../src/components/Snackbar';
+import { useUndoSnackbar } from '../src/components/useUndoSnackbar';
+import { WeekCalendar } from '../src/components/WeekCalendar';
+import { useDay } from '../src/hooks/useDay';
+import { useLayout } from '../src/hooks/useLayout';
 import { useSubjects } from '../src/hooks/useSubjects';
 import { useTimetable } from '../src/hooks/useTimetable';
-import { addDays, formatTime12h, isoWeekday, parseDateKey, toDateKey, weekdayName } from '../src/lib/dates';
-import { slotsForDate, type Slot } from '../src/lib/timetable';
+import { useTodayKey } from '../src/hooks/useTodayKey';
+import type { AttendanceStatus } from '../src/lib/attendance';
+import { addDays, isoWeekday, parseDateKey, toDateKey, weekdayName } from '../src/lib/dates';
+import { classPhase } from '../src/lib/day';
+import { changedBlocks, resolveDay, retimeBlocks, type Block, type DayBlock } from '../src/lib/layout';
+import { tickCrossState } from '../src/lib/marking';
 import { useTheme } from '../src/theme/ThemeProvider';
 
-interface CalendarClass extends Slot {
-  name: string;
-  kind: 'lecture' | 'lab';
-  demoStatus?: 'Finished' | 'Active' | 'Upcoming';
-}
-
-const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
-const DEMO_CLASSES: CalendarClass[] = [
-  { id: 'demo-dbms', subjectId: 'DBMS', weekday: 1, start: '09:00', end: '10:00', room: 'Hall 302', name: 'DBMS', kind: 'lecture', demoStatus: 'Finished' },
-  { id: 'demo-ds', subjectId: 'Data Structures C++', weekday: 1, start: '10:00', end: '11:00', room: 'Hall 105', name: 'Data Structures C++', kind: 'lecture', demoStatus: 'Active' },
-  { id: 'demo-os', subjectId: 'OS', weekday: 1, start: '11:15', end: '12:15', room: 'Hall 401', name: 'OS', kind: 'lecture', demoStatus: 'Upcoming' },
-  { id: 'demo-lab', subjectId: 'DBMS Lab', weekday: 1, start: '13:30', end: '15:30', room: 'Lab 2B', name: 'DBMS Lab', kind: 'lab', demoStatus: 'Upcoming' },
-];
-
-function monthDays(cursor: Date): string[] {
-  const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-  const start = addDays(toDateKey(first), 1 - isoWeekday(first));
-  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
-}
-
-function monthTitle(cursor: Date): string {
-  return cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-}
-
-function statusForClass(entry: CalendarClass, date: Date): 'Finished' | 'Active' | 'Upcoming' {
-  if (entry.demoStatus) return entry.demoStatus;
-  const today = new Date();
-  const selectedKey = toDateKey(date);
-  const todayKey = toDateKey(today);
-  if (selectedKey < todayKey) return 'Finished';
-  if (selectedKey > todayKey) return 'Upcoming';
-  const now = today.getHours() * 60 + today.getMinutes();
-  const [startHour, startMinute] = entry.start.split(':').map(Number);
-  const [endHour, endMinute] = entry.end.split(':').map(Number);
-  const start = startHour * 60 + startMinute;
-  const end = endHour * 60 + endMinute;
-  if (now >= end) return 'Finished';
-  if (now >= start) return 'Active';
-  return 'Upcoming';
-}
-
-function timeLabel(time: string): string {
-  return formatTime12h(time).replace(/ AM| PM/, '');
-}
-
 export default function WeekScreen() {
-  const { colors, spacing, radii, fontSize, fontWeight, numberFontFamily, headlineFontFamily } = useTheme();
-  const { slots, error: timetableError } = useTimetable();
+  const { colors, spacing, radii, fontSize, fontWeight, headlineFontFamily } = useTheme();
+  const { show } = useSnackbar();
+  const { showUndoable, showError } = useUndoSnackbar();
+  const todayKey = useTodayKey();
   const { subjects } = useSubjects();
-  const initialMondayKey = addDays(toDateKey(new Date()), 1 - isoWeekday(new Date()));
-  const [selectedKey, setSelectedKey] = useState(initialMondayKey);
+  const { slots } = useTimetable();
+  const layout = useLayout();
+  const day = useDay(todayKey);
+  const [selectedKey, setSelectedKey] = useState(todayKey);
   const [monthCursor, setMonthCursor] = useState(() => {
-    const monday = parseDateKey(initialMondayKey);
-    return new Date(monday.getFullYear(), monday.getMonth(), 1);
+    const today = parseDateKey(todayKey);
+    return new Date(today.getFullYear(), today.getMonth(), 1);
   });
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [cell, setCell] = useState<CellTarget | null>(null);
+  const [timeIndex, setTimeIndex] = useState<number | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
-  const subjectNames = useMemo(() => new Map(subjects.map((subject) => [subject.id, subject.name])), [subjects]);
-  const schedule = useMemo<CalendarClass[]>(() => {
-    if (slots.length === 0) return DEMO_CLASSES;
-    return slots.map((slot) => ({
-      ...slot,
-      name: subjectNames.get(slot.subjectId) ?? 'Subject',
-      kind: /lab/i.test(subjectNames.get(slot.subjectId) ?? '') ? 'lab' : 'lecture',
-    }));
-  }, [slots, subjectNames]);
+  const subjectNames = useMemo(() => new Map(subjects.map((s) => [s.id, s.name])), [subjects]);
   const selectedDate = parseDateKey(selectedKey);
-  const days = monthDays(monthCursor);
-  const classDays = new Set(schedule.map((entry) => entry.weekday));
-  const selectedClasses = slotsForDate(schedule, selectedDate) as CalendarClass[];
-  const lectureCount = schedule.filter((entry) => entry.kind === 'lecture').length;
-  const labCount = schedule.filter((entry) => entry.kind === 'lab').length;
+  const weekday = isoWeekday(selectedDate);
+  const isToday = selectedKey === todayKey;
+  const hasClasses = layout.classDays.includes(weekday);
+  const items = useMemo(() => resolveDay(layout.blocks, slots, layout.freeKeys, weekday), [layout.blocks, slots, layout.freeKeys, weekday]);
+  const sortedBlocks = useMemo(() => [...layout.blocks].sort((a, b) => a.position - b.position), [layout.blocks]);
+
+  const run = (action: Promise<unknown>, failure: string) => action.catch(() => showError(failure));
+
+  const select = (key: string) => {
+    setSelectedKey(key);
+    const date = parseDateKey(key);
+    setMonthCursor(new Date(date.getFullYear(), date.getMonth(), 1));
+  };
 
   const changeMonth = (amount: number) => {
-    setMonthCursor((current) => {
-      const next = new Date(current.getFullYear(), current.getMonth() + amount, 1);
-      setSelectedKey(toDateKey(next));
-      return next;
-    });
+    const next = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + amount, 1);
+    const today = parseDateKey(todayKey);
+    const isThisMonth = next.getFullYear() === today.getFullYear() && next.getMonth() === today.getMonth();
+    setMonthCursor(next);
+    setSelectedKey(isThisMonth ? todayKey : toDateKey(next));
   };
 
-  const selectWeekday = (weekday: number) => {
-    const nextKey = addDays(selectedKey, weekday - isoWeekday(selectedDate));
-    setSelectedKey(nextKey);
-    const next = parseDateKey(nextKey);
-    setMonthCursor(new Date(next.getFullYear(), next.getMonth(), 1));
+  const mark = (item: DayBlock, status: AttendanceStatus) => {
+    if (item.cell.type !== 'subject') return;
+    const slotId = item.cell.slot.id;
+    const row = day.rows.find((r) => r.slot?.id === slotId);
+    if (!row) return;
+    day.mark(row, status).then(showUndoable).catch(() => showError("Couldn't save that mark. Try again."));
   };
+
+  const saveTimes = (start: string, end: string, moveRest: boolean) => {
+    const index = timeIndex;
+    setTimeIndex(null);
+    if (index === null) return;
+    const next = retimeBlocks(sortedBlocks, index, start, end, moveRest);
+    if (!next) {
+      show({ message: "Those times don't fit in one day." });
+      return;
+    }
+    run(layout.setBlockTimes(changedBlocks(sortedBlocks, next)), "Couldn't save the time. Try again.");
+  };
+
+  const finishWizard = async (drafts: Parameters<typeof layout.saveLayout>[0], days: number[]) => {
+    await layout.saveLayout(drafts, days);
+    setWizardOpen(false);
+    show({ message: 'Timetable saved. Tap a block to add a subject.' });
+  };
+
+  const reset = () => {
+    setConfirmReset(false);
+    run(layout.clearLayout(), "Couldn't reset. Try again.");
+  };
+
+  const dayTabs = [1, 2, 3, 4, 5, 6, 7].filter((d) => layout.classDays.includes(d));
+  const blockAt = (item: DayBlock): number => sortedBlocks.findIndex((b: Block) => b.id === item.block.id);
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]} edges={['top']}>
       <AppHeader />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl + 72 }} showsVerticalScrollIndicator={false}>
-        <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.bold, letterSpacing: 2 }}>THE WEEK, AT A GLANCE</Text>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.xl, paddingBottom: spacing.xxl + 72 }} showsVerticalScrollIndicator={false}>
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.bold, letterSpacing: 2 }}>YOUR CLASSES</Text>
         <Text style={{ color: colors.text, fontFamily: headlineFontFamily, fontSize: fontSize.display, fontWeight: fontWeight.bold, marginTop: spacing.xs }}>Weekly Timetable</Text>
-        {timetableError && <Text style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: spacing.xs }}>{timetableError}</Text>}
-        <View style={[styles.calendarCard, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.xl, marginTop: spacing.lg, padding: spacing.md, shadowColor: colors.primary }]}>
-          <View style={styles.calendarHeader}>
-            <Text style={{ color: colors.primary, fontFamily: numberFontFamily, fontSize: fontSize.lg, fontWeight: fontWeight.bold }}>{monthTitle(monthCursor)}</Text>
-            <View style={styles.calendarActions}>
-              <View style={[styles.weekBadge, { backgroundColor: colors.primarySoft, borderRadius: radii.full }]}><Text style={{ color: colors.primary, fontSize: fontSize.xs, fontWeight: fontWeight.bold }}>WEEK {Math.ceil(selectedDate.getDate() / 7)}</Text></View>
-              <Pressable accessibilityLabel="Previous month" accessibilityRole="button" onPress={() => changeMonth(-1)}><Text style={{ color: colors.primary, fontSize: fontSize.xl }}>‹</Text></Pressable>
-              <Pressable accessibilityLabel="Next month" accessibilityRole="button" onPress={() => changeMonth(1)}><Text style={{ color: colors.primary, fontSize: fontSize.xl }}>›</Text></Pressable>
-            </View>
-          </View>
-          <View style={[styles.calendarDivider, { backgroundColor: colors.border }]} />
-          <View style={styles.calendarRow}>{DAY_LABELS.map((day) => <Text key={day} style={[styles.calendarCell, { color: colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.bold }]}>{day[0]}</Text>)}</View>
-          {Array.from({ length: 6 }, (_, row) => (
-            <View key={row} style={styles.calendarRow}>
-              {days.slice(row * 7, row * 7 + 7).map((key) => {
-                const date = parseDateKey(key);
-                const inMonth = date.getMonth() === monthCursor.getMonth();
-                const selected = key === selectedKey;
-                const hasClass = classDays.has(isoWeekday(date));
-                const hasLab = schedule.some((entry) => entry.weekday === isoWeekday(date) && entry.kind === 'lab');
-                return (
-                  <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Select ${key}`} onPress={() => setSelectedKey(key)} style={styles.calendarCell}>
-                    <View style={[styles.dateCircle, selected && { backgroundColor: colors.primary, borderRadius: radii.md }]}>
-                      <Text style={{ color: selected ? colors.onPrimary : inMonth ? colors.text : colors.textMuted, fontSize: fontSize.xs, fontWeight: selected ? fontWeight.bold : fontWeight.regular }}>{date.getDate()}</Text>
-                      {hasClass && <View style={[styles.dateDot, { backgroundColor: hasLab ? colors.lab : colors.primary }]} />}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-          <View style={[styles.calendarDivider, { backgroundColor: colors.border }]} />
-          <View style={styles.legendRow}>
-            <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>● Lectures ({lectureCount})</Text>
-            <Text style={{ color: colors.lab, fontSize: fontSize.xs }}>● Lab ({labCount})</Text>
-            <Text style={{ color: colors.primary, fontFamily: numberFontFamily, fontSize: fontSize.xs, fontStyle: 'italic', fontWeight: fontWeight.bold, marginLeft: 'auto' }}>{weekdayName(isoWeekday(selectedDate))} Active</Text>
-          </View>
-        </View>
+        {layout.error ? <Text style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: spacing.xs }}>{layout.error}</Text> : null}
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.md }}>
-          {DAY_LABELS.map((day, index) => {
-            const active = isoWeekday(selectedDate) === index + 1;
-            return <Pressable key={day} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => selectWeekday(index + 1)} style={[styles.dayPill, { backgroundColor: active ? colors.primary : colors.surface, borderColor: active ? colors.primary : colors.border, borderRadius: radii.full }]}><Text style={{ color: active ? colors.onPrimary : colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.bold }}>{day}</Text></Pressable>;
-          })}
-        </ScrollView>
+        {wizardOpen ? (
+          <LayoutWizard onDone={finishWizard} onCancel={() => setWizardOpen(false)} />
+        ) : (
+          <>
+            <WeekCalendar monthCursor={monthCursor} selectedKey={selectedKey} todayKey={todayKey} onSelect={select} onChangeMonth={changeMonth} onJumpToday={() => select(todayKey)} />
 
-        {selectedClasses.length > 0 ? selectedClasses.map((entry) => {
-          const status = statusForClass(entry, selectedDate);
-          const isActive = status === 'Active';
-          const accent = entry.kind === 'lab' ? colors.lab : colors.primary;
-          return <View key={entry.id} style={[styles.classCard, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.xl, marginBottom: spacing.md, padding: spacing.md, shadowColor: colors.primary }]}>
-            <View style={[styles.timePill, { backgroundColor: isActive ? colors.primarySoft : entry.kind === 'lab' ? colors.labSoft : colors.surfaceMuted, borderColor: isActive ? colors.safeBorder : colors.border, borderRadius: radii.md }]}>
-              <Text style={{ color: accent, fontFamily: numberFontFamily, fontSize: fontSize.xs, fontWeight: fontWeight.bold }}>{timeLabel(entry.start)}</Text>
-              <Text style={{ color: accent, fontFamily: numberFontFamily, fontSize: fontSize.xs }}>{timeLabel(entry.end)}</Text>
-            </View>
-            <View style={styles.classInfo}>
-              <Text style={{ color: colors.text, fontFamily: headlineFontFamily, fontSize: fontSize.lg, fontWeight: fontWeight.bold }}>{entry.name}</Text>
-            </View>
-            <View style={[styles.statusPill, { backgroundColor: isActive ? colors.primary : colors.surfaceMuted, borderColor: isActive ? colors.primary : colors.border, borderRadius: radii.full }]}><Text style={{ color: isActive ? colors.onPrimary : colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.medium }}>{status}</Text></View>
-          </View>;
-        }) : <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.xl }]}><Text style={{ color: colors.textMuted, fontSize: fontSize.md }}>No classes scheduled for {weekdayName(isoWeekday(selectedDate))}.</Text></View>}
+            {layout.blocks.length === 0 ? (
+              !layout.loading ? (
+                <View style={[styles.empty, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.xl, marginTop: spacing.lg, padding: spacing.xl }]}>
+                  <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center', marginBottom: spacing.lg }}>No timetable yet. Set up your day once and it repeats every week.</Text>
+                  <Button label="Make timetable" onPress={() => setWizardOpen(true)} />
+                </View>
+              ) : null
+            ) : (
+              <>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.md }}>
+                  {dayTabs.map((d) => {
+                    const active = weekday === d;
+                    return (
+                      <Pressable key={d} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => select(addDays(selectedKey, d - weekday))} style={[styles.dayPill, { backgroundColor: active ? colors.primary : colors.surface, borderColor: active ? colors.primary : colors.border, borderRadius: radii.full }]}>
+                        <Text style={{ color: active ? colors.onPrimary : colors.textMuted, fontSize: fontSize.xs, fontWeight: fontWeight.bold }}>{weekdayName(d).slice(0, 3).toUpperCase()}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {hasClasses ? items.map((item) => {
+                  const slot = item.cell.type === 'subject' ? item.cell.slot : null;
+                  const record = slot ? day.rows.find((r) => r.slot?.id === slot.id)?.record : null;
+                  return (
+                    <BlockCard
+                      key={item.block.id}
+                      item={item}
+                      subjectName={slot ? subjectNames.get(slot.subjectId) ?? null : null}
+                      today={isToday && slot ? { phase: classPhase(slot, todayKey, new Date()), state: tickCrossState(record?.status), onPresent: () => mark(item, 'present'), onAbsent: () => mark(item, 'absent') } : null}
+                      onPressTime={() => setTimeIndex(blockAt(item))}
+                      onPressCell={() => setCell({ blockId: item.block.id, weekday, weekdayLabel: weekdayName(weekday), cell: item.cell })}
+                    />
+                  );
+                }) : <View style={[styles.empty, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.xl, padding: spacing.xl }]}><Text style={{ color: colors.textMuted, fontSize: fontSize.md }}>No classes on {weekdayName(weekday)}.</Text></View>}
+
+                <Button label="Rebuild timetable" variant="ghost" onPress={() => setConfirmReset(true)} style={{ marginTop: spacing.lg }} />
+              </>
+            )}
+          </>
+        )}
       </ScrollView>
+
+      <CellSheet
+        target={cell}
+        subjects={subjects}
+        onClose={() => setCell(null)}
+        onPick={(subjectId) => { const c = cell; setCell(null); if (c) run(layout.assignSubject(c.blockId, c.weekday, subjectId), "Couldn't save. Try again."); }}
+        onFree={() => { const c = cell; setCell(null); if (c) run(layout.markFree(c.blockId, c.weekday), "Couldn't save. Try again."); }}
+        onClear={() => { const c = cell; setCell(null); if (c) run(layout.clearCell(c.blockId, c.weekday), "Couldn't clear. Try again."); }}
+      />
+      <BlockTimeSheet block={timeIndex === null ? null : sortedBlocks[timeIndex] ?? null} hasLater={timeIndex !== null && timeIndex < sortedBlocks.length - 1} onClose={() => setTimeIndex(null)} onSave={saveTimes} />
+      <ConfirmSheet visible={confirmReset} title="Rebuild your timetable?" message="Your time blocks and the subjects placed in them are removed. Attendance you already marked stays." confirmLabel="Rebuild" onConfirm={reset} onCancel={() => setConfirmReset(false)} />
       <AppBottomNav />
     </SafeAreaView>
   );
@@ -172,20 +175,6 @@ export default function WeekScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  calendarCard: { borderWidth: 1, elevation: 3, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.07, shadowRadius: 12 },
-  calendarHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  calendarActions: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  weekBadge: { paddingHorizontal: 8, paddingVertical: 4 },
-  calendarDivider: { height: 1, marginVertical: 8 },
-  calendarRow: { flexDirection: 'row' },
-  calendarCell: { alignItems: 'center', flex: 1, justifyContent: 'center', minHeight: 34 },
-  dateCircle: { alignItems: 'center', justifyContent: 'center', minHeight: 30, minWidth: 34, paddingVertical: 4 },
-  dateDot: { borderRadius: 999, height: 4, marginTop: 2, width: 4 },
-  legendRow: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingTop: 2 },
+  empty: { alignItems: 'center', borderWidth: 1 },
   dayPill: { alignItems: 'center', borderWidth: 1, minWidth: 66, paddingHorizontal: 16, paddingVertical: 9 },
-  classCard: { alignItems: 'center', borderWidth: 1, flexDirection: 'row', minHeight: 82, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.07, shadowRadius: 10, elevation: 3 },
-  timePill: { alignItems: 'center', borderWidth: 1, justifyContent: 'center', minHeight: 52, width: 62 },
-  classInfo: { flex: 1, paddingHorizontal: 12 },
-  statusPill: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
-  emptyCard: { alignItems: 'center', borderWidth: 1, padding: 24 },
 });

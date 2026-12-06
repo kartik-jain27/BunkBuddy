@@ -73,36 +73,36 @@ export const lightColors: ThemeColors = {
 };
 
 export const darkColors: ThemeColors = {
-  primary: '#A78BFA',
-  primarySoft: '#2B2140',
-  onPrimary: '#1B1029',
-  secondary: '#2DD4BF',
-  secondarySoft: '#10312D',
-  onSecondary: '#042F2E',
-  lab: '#C4B5FD',
-  labSoft: '#2E2450',
-  background: '#0F0D13',
-  surface: '#191620',
-  surfaceMuted: '#241F2E',
-  surfaceElevated: '#211D29',
-  text: '#F2EFF8',
-  textMuted: '#A7A1B5',
-  border: '#312B3D',
-  overlay: 'rgba(0, 0, 0, 0.6)',
-  safe: '#4ADE80',
-  safeSoft: '#14351F',
-  onSafe: '#052E16',
-  warning: '#FBBF24',
-  warningSoft: '#3A2A0A',
-  onWarning: '#3B2600',
-  danger: '#F87171',
-  dangerSoft: '#3B1417',
-  dangerBorder: '#6E2A2A',
-  safeBorder: '#28533A',
-  onDanger: '#450A0A',
-  inverseSurface: '#2C2638',
-  inverseText: '#F5F2FA',
-  inverseAccent: '#C4B5FD',
+  primary: '#F1E9DB',
+  primarySoft: '#2A2620',
+  onPrimary: '#14120E',
+  secondary: '#D8B98A',
+  secondarySoft: '#2E2619',
+  onSecondary: '#1A1408',
+  lab: '#D9CDB8',
+  labSoft: '#2A2620',
+  background: '#0C0B0A',
+  surface: '#161412',
+  surfaceMuted: '#201D19',
+  surfaceElevated: '#1B1916',
+  text: '#F3EDE1',
+  textMuted: '#A39C8F',
+  border: '#2D2924',
+  overlay: 'rgba(0, 0, 0, 0.65)',
+  safe: '#6FCF97',
+  safeSoft: '#14301F',
+  onSafe: '#06260F',
+  warning: '#E0B054',
+  warningSoft: '#33270F',
+  onWarning: '#2A1D00',
+  danger: '#F28B82',
+  dangerSoft: '#34161A',
+  dangerBorder: '#6A2D2D',
+  safeBorder: '#8F8672',
+  onDanger: '#3A0A0A',
+  inverseSurface: '#F1E9DB',
+  inverseText: '#14120E',
+  inverseAccent: '#1C4A3B',
 };
 
 export const spacing = {
@@ -178,7 +178,6 @@ export interface AppTheme {
 
 export const numberFontFamily = 'Newsreader';
 export const headlineFontFamily = 'Newsreader_700Bold';
-export const bodyFontFamily = 'PlusJakartaSans_400Regular';
 
 export const lightTheme: AppTheme = {
   scheme: 'light',
@@ -207,6 +206,11 @@ export const darkTheme: AppTheme = {
   numberFontFamily,
   headlineFontFamily,
 };
+
+/** Reads a saved theme choice; anything unrecognised is ignored. */
+export function parseThemeMode(raw: string | null | undefined): ThemeMode | undefined {
+  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : undefined;
+}
 
 /** Resolve the palette for a mode, treating a missing system value as light. */
 export function resolveColorScheme(

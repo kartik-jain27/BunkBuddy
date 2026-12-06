@@ -6,3 +6,8 @@ dist/
 web-build/
 .DS_Store
 *.log
+
+# local clutter
+*.zip
+repomix-output.xml
+tmp/

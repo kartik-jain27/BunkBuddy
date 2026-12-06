@@ -16,6 +16,8 @@ export interface Slot {
   /** 'HH:MM' 24-hour, must be after start */
   end: string;
   room?: string | null;
+  /** The layout block this slot fills, if it was made from one. */
+  blockId?: string | null;
 }
 
 export type SlotDraft = Omit<Slot, 'id'>;

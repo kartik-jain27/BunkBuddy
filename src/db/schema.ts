@@ -115,5 +115,50 @@ export const MIGRATIONS: string[] = [
     key    TEXT PRIMARY KEY NOT NULL,
     value  TEXT
   );
+  `,  // ---------------------------------------------------------------- 002 task order
+  `
+  ALTER TABLE tasks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+
+  UPDATE tasks SET sort_order = (
+    SELECT COUNT(*) FROM tasks AS earlier
+     WHERE earlier.created_at < tasks.created_at
+        OR (earlier.created_at = tasks.created_at AND earlier.id < tasks.id)
+  );
+  `,
+  // ---------------------------------------------------------------- 003 day layout
+  `
+  -- The day's time blocks (classes + lunch), shared by every day of the week.
+  CREATE TABLE timetable_blocks (
+    id          TEXT PRIMARY KEY NOT NULL,
+    user_id     TEXT,
+    position    INTEGER NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('class', 'lunch')),
+    start_time  TEXT NOT NULL,   -- 'HH:MM'
+    end_time    TEXT NOT NULL,   -- 'HH:MM'
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT,
+    dirty       INTEGER NOT NULL DEFAULT 1,
+    CHECK (end_time > start_time)
+  );
+
+  -- A class block the student confirmed has no lecture on a given weekday.
+  CREATE TABLE timetable_free (
+    id          TEXT PRIMARY KEY NOT NULL,
+    user_id     TEXT,
+    block_id    TEXT NOT NULL REFERENCES timetable_blocks(id),
+    weekday     INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT,
+    dirty       INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE UNIQUE INDEX uq_free_cell ON timetable_free(block_id, weekday) WHERE deleted_at IS NULL;
+
+  ALTER TABLE timetable_slots ADD COLUMN block_id TEXT REFERENCES timetable_blocks(id);
+  CREATE UNIQUE INDEX uq_slot_cell ON timetable_slots(block_id, weekday)
+    WHERE block_id IS NOT NULL AND deleted_at IS NULL;
+
+  ALTER TABLE profile ADD COLUMN class_days TEXT NOT NULL DEFAULT '1,2,3,4,5';
   `,
 ];
